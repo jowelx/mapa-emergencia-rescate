@@ -170,6 +170,8 @@ export default function EmergencyApp() {
 		MissingMapMarker[]
 	>([]);
 	const mapBoundsRef = useRef<MapBounds | null>(null);
+	const missingMapLoadedRef = useRef(false);
+	const missingMapLoadingRef = useRef(false);
 
 	const isAdmin = Boolean(adminToken);
 
@@ -236,28 +238,38 @@ export default function EmergencyApp() {
 		}
 	}, []);
 
-	const fetchMissingMap = useCallback(async (bounds?: MapBounds | null) => {
+	const fetchMissingMap = useCallback(async () => {
+		if (missingMapLoadedRef.current || missingMapLoadingRef.current) return;
+
 		try {
-			const b = bounds ?? mapBoundsRef.current;
-			const qs = b
-				? `?north=${b.north}&south=${b.south}&east=${b.east}&west=${b.west}&limit=800`
-				: "?limit=800";
-			const res = await fetch(`/api/missing/map${qs}`, { cache: "no-cache" });
-			if (!res.ok) return;
+			missingMapLoadingRef.current = true;
+
+			const res = await fetch(`/api/missing/map?limit=800`, {
+				cache: "no-cache",
+			});
+
+			if (!res.ok) {
+				throw new Error("Error cargando marcadores del mapa");
+			}
+
 			const data = await res.json();
+
 			setMissingMapMarkers(data.markers ?? []);
+			missingMapLoadedRef.current = true;
 		} catch {
-			// se reintenta al mover el mapa
+			missingMapLoadedRef.current = false;
+		} finally {
+			missingMapLoadingRef.current = false;
 		}
 	}, []);
 
-	const handleBoundsChange = useCallback(
-		(bounds: MapBounds) => {
-			mapBoundsRef.current = bounds;
-			fetchMissingMap(bounds);
-		},
-		[fetchMissingMap],
-	);
+	useEffect(() => {
+		fetchMissingMap();
+	}, [fetchMissingMap]);
+
+	const handleBoundsChange = useCallback((bounds: MapBounds) => {
+		mapBoundsRef.current = bounds;
+	}, []);
 
 	const handleConfirm = useCallback(
 		async (id: string) => {
@@ -298,7 +310,6 @@ export default function EmergencyApp() {
 			if (interval) return;
 			fetchReports();
 			fetchMissingStats();
-			fetchMissingMap();
 			interval = setInterval(() => {
 				fetchReports();
 				fetchMissingStats();
@@ -696,16 +707,15 @@ export default function EmergencyApp() {
 				<div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
 					{network.isOnline
 						? `Conexión lenta: actualizando cada ${Math.round(
-								network.pollIntervalMs / 1000,
-							)} s para ahorrar datos.`
+							network.pollIntervalMs / 1000,
+						)} s para ahorrar datos.`
 						: "Sin conexión: mostrando datos guardados cuando estén disponibles."}
 				</div>
 			)}
 			<div className={`e-map-grid ${placing ? "is-placing" : ""}`}>
 				<div
-					className={`map-shell e-leaflet-wrap relative h-full min-h-[360px] w-full overflow-hidden md:min-h-[720px] ${
-						placing ? "is-placing" : ""
-					}`}
+					className={`map-shell e-leaflet-wrap relative h-full min-h-[360px] w-full overflow-hidden md:min-h-[720px] ${placing ? "is-placing" : ""
+						}`}
 				>
 					<MapView
 						reports={mapReports}
@@ -753,21 +763,18 @@ export default function EmergencyApp() {
 												type="button"
 												onClick={() => handleChipClick(type)}
 												aria-pressed={active}
-												aria-label={`${meta.label}: ${counts[type]} reportes. ${
-													active
+												aria-label={`${meta.label}: ${counts[type]} reportes. ${active
 														? "Visible en el mapa, toca para ocultar."
 														: "Oculto en el mapa, toca para mostrar."
-												}`}
-												className={`e-map-type-chip flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-semibold shadow-sm backdrop-blur transition ${
-													active
+													}`}
+												className={`e-map-type-chip flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-semibold shadow-sm backdrop-blur transition ${active
 														? "is-active border-transparent bg-slate-900 text-white"
 														: "border-slate-200 bg-white/90 text-slate-400 hover:text-slate-600"
-												}`}
+													}`}
 											>
 												<span
-													className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-[12px] leading-none text-white transition ${
-														active ? "" : "opacity-35 grayscale"
-													}`}
+													className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-[12px] leading-none text-white transition ${active ? "" : "opacity-35 grayscale"
+														}`}
 													style={{ background: meta.color }}
 													aria-hidden
 												>
@@ -1035,11 +1042,10 @@ export default function EmergencyApp() {
 																? "Ya confirmaste este reporte"
 																: "Yo también veo esto"
 														}
-														className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold transition ${
-															confirmed.has(report.id)
+														className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold transition ${confirmed.has(report.id)
 																? "border-slate-200 bg-slate-100 text-slate-500"
 																: "border-sky-200 bg-white text-sky-700 hover:bg-sky-50"
-														}`}
+															}`}
 													>
 														✓ +{report.confirmations}
 													</button>
